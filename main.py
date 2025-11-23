@@ -1,10 +1,13 @@
 import uvicorn
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.templating import Jinja2Templates
 from transformers import pipeline
 from PIL import Image
 import io
+import json
+from pathlib import Path
 from pillow_heif import register_heif_opener
 from pydantic import BaseModel
 from typing import List
@@ -28,7 +31,10 @@ app = FastAPI(
     version="1.0.0"
 )
 
-app.mount("/3d", StaticFiles(directory="data/3d"), name="3d")
+app.mount("/3d-files", StaticFiles(directory="data/3d"), name="3d-files")
+
+# Configure templates
+templates = Jinja2Templates(directory="templates")
 
 # Initialize the pipeline globally to avoid reloading it on every request
 # In a real production app, you might want to load this lazily or use a lifespan event
@@ -65,6 +71,45 @@ async def classify_image(file: UploadFile = File(...)):
             "all_predictions": results # Optional: return all predictions
         }
 
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/3d/{pokemon_name}", response_class=HTMLResponse)
+async def get_pokemon_3d(pokemon_name: str):
+    try:
+        # Load pokemon data
+        pokemon_data_path = Path("data/pokemon-data.json")
+        with open(pokemon_data_path, 'r') as f:
+            pokemon_list = json.load(f)
+        
+        # Find pokemon by name (case-insensitive match on forms[0].name)
+        pokemon_name_lower = pokemon_name.lower()
+        matched_pokemon = None
+        
+        for pokemon in pokemon_list:
+            if pokemon.get('forms') and len(pokemon['forms']) > 0:
+                if pokemon['forms'][0]['name'].lower() == pokemon_name_lower:
+                    matched_pokemon = pokemon
+                    break
+        
+        if not matched_pokemon:
+            raise HTTPException(status_code=404, detail=f"Pokemon '{pokemon_name}' not found")
+        
+        model_url = matched_pokemon['forms'][0]['model']
+        pokemon_display_name = matched_pokemon['forms'][0]['name']
+        
+        # Render template
+        return templates.TemplateResponse(
+            "pokemon_3d.html",
+            {
+                "request": {},  # Required by Jinja2Templates but not used in this template
+                "pokemon_name": pokemon_display_name,
+                "model_url": model_url
+            }
+        )
+        
+    except FileNotFoundError:
+        raise HTTPException(status_code=500, detail="Pokemon data file not found")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
