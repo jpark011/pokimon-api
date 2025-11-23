@@ -4,9 +4,21 @@ from transformers import pipeline
 from PIL import Image
 import io
 from pillow_heif import register_heif_opener
+from pydantic import BaseModel
+from typing import List
 
 # Register HEIC opener to support HEIC images
 register_heif_opener()
+
+class Prediction(BaseModel):
+    label: str
+    score: float
+
+class ClassificationResponse(BaseModel):
+    filename: str
+    pokemon: str
+    score: float
+    all_predictions: List[Prediction]
 
 app = FastAPI(
     title="Pokemon Classifier API",
@@ -24,7 +36,7 @@ print("Model loaded.")
 def read_root():
     return {"message": "Pokemon Classifier API is running!"}
 
-@app.post("/classify")
+@app.post("/classify", response_model=ClassificationResponse)
 async def classify_image(file: UploadFile = File(...)):
     try:
         # Read the file content
