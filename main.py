@@ -1,5 +1,7 @@
 import uvicorn
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from transformers import pipeline
 from PIL import Image
 import io
@@ -26,6 +28,8 @@ app = FastAPI(
     version="1.0.0"
 )
 
+app.mount("/3d", StaticFiles(directory="data/3d"), name="3d")
+
 # Initialize the pipeline globally to avoid reloading it on every request
 # In a real production app, you might want to load this lazily or use a lifespan event
 print("Loading model...")
@@ -34,7 +38,7 @@ print("Model loaded.")
 
 @app.get("/")
 def read_root():
-    return {"message": "Pokemon Classifier API is running!"}
+    return FileResponse("static/index.html")
 
 @app.post("/classify", response_model=ClassificationResponse)
 async def classify_image(file: UploadFile = File(...)):
