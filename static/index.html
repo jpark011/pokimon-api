@@ -74,23 +74,153 @@
 <body>
     <div class="container">
         <h1>Pokemon Classifier</h1>
-        <p>Upload an image to identify the Pokemon!</p>
+        <p>Point your camera at a Pokemon!</p>
         
-        <a href="/docs" class="button">API Documentation</a>
+        <div style="position: relative; width: 100%; max-width: 400px; margin: 0 auto;">
+            <video id="video" autoplay playsinline style="width: 100%; border-radius: 12px; transform: scaleX(-1);"></video>
+            <canvas id="canvas" style="display: none;"></canvas>
+        </div>
 
-        <form action="/classify" method="post" enctype="multipart/form-data">
-            <input type="file" name="file" accept="image/*" required>
-            <button type="submit">Classify</button>
-        </form>
+        <div style="margin-top: 1rem; display: flex; gap: 10px; justify-content: center;">
+            <button id="captureBtn" class="button" style="background-color: #ffcb05; color: #333; border: none; cursor: pointer;">Capture & Classify</button>
+            <button id="switchCameraBtn" class="button" style="background-color: #3b4cca; display: none;">Switch Camera</button>
+        </div>
+
+        <div id="result" style="margin-top: 1rem; font-weight: bold; display: none;">
+            Detected: <span id="pokemonName"></span> (<span id="confidence"></span>%)
+        </div>
     </div>
+
     <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
-<model-viewer
-  src="/3d/1.glb"
-  ar
-  ar-modes="webxr scene-viewer quick-look"
-  camera-controls
-  auto-rotate
-  style="width: 100vw; height: 100vh;"
-></model-viewer>
+    <model-viewer
+        id="modelViewer"
+        src=""
+        ar
+        ar-modes="webxr scene-viewer quick-look"
+        camera-controls
+        auto-rotate
+        style="width: 100vw; height: 50vh; margin-top: 20px; display: none;"
+    ></model-viewer>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const captureBtn = document.getElementById('captureBtn');
+        const switchCameraBtn = document.getElementById('switchCameraBtn');
+        const resultDiv = document.getElementById('result');
+        const pokemonNameSpan = document.getElementById('pokemonName');
+        const confidenceSpan = document.getElementById('confidence');
+        const modelViewer = document.getElementById('modelViewer');
+
+        let currentStream;
+        let useFrontCamera = true;
+
+        async function initCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+
+            const constraints = {
+                video: {
+                    facingMode: useFrontCamera ? 'user' : 'environment'
+                }
+            };
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                currentStream = stream;
+                video.srcObject = stream;
+                
+                // Check if multiple cameras are available to show switch button
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(device => device.kind === 'videoinput');
+                if (videoDevices.length > 1) {
+                    switchCameraBtn.style.display = 'inline-block';
+                }
+            } catch (err) {
+                console.error("Error accessing camera:", err);
+                alert("Could not access camera. Please ensure you have granted permission.");
+            }
+        }
+
+        switchCameraBtn.addEventListener('click', () => {
+            useFrontCamera = !useFrontCamera;
+            video.style.transform = useFrontCamera ? 'scaleX(-1)' : 'none';
+            initCamera();
+        });
+
+        captureBtn.addEventListener('click', async () => {
+            // Draw video frame to canvas
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            
+            // Flip context if using front camera to match video preview
+            if (useFrontCamera) {
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+            }
+            
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // Convert to blob
+            canvas.toBlob(async (blob) => {
+                const formData = new FormData();
+                formData.append('file', blob, 'capture.jpg');
+
+                captureBtn.disabled = true;
+                captureBtn.textContent = 'Classifying...';
+
+                try {
+                    const response = await fetch('/classify', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (!response.ok) throw new Error('Classification failed');
+
+                    const data = await response.json();
+                    
+                    // Update UI
+                    resultDiv.style.display = 'block';
+                    pokemonNameSpan.textContent = data.pokemon;
+                    confidenceSpan.textContent = (data.score * 100).toFixed(1);
+                    
+                    // Update 3D model from Pokemon 3D API
+                    try {
+                        const pokemonApiResponse = await fetch('https://pokemon-3d-api.onrender.com/v1/pokemon');
+                        const pokemonList = await pokemonApiResponse.json();
+                        
+                        // Find the pokemon by matching forms[0].name with the classified pokemon name
+                        const pokemonName = data.pokemon.toLowerCase();
+                        const matchedPokemon = pokemonList.find(p => 
+                            p.forms && p.forms[0] && p.forms[0].name.toLowerCase() === pokemonName
+                        );
+                        
+                        if (matchedPokemon && matchedPokemon.forms[0].model) {
+                            modelViewer.src = matchedPokemon.forms[0].model;
+                            modelViewer.style.display = 'block';
+                        } else {
+                            console.warn('No 3D model found for:', pokemonName);
+                            modelViewer.style.display = 'none';
+                        }
+                    } catch (modelErr) {
+                        console.error('Error fetching 3D model:', modelErr);
+                        modelViewer.style.display = 'none';
+                    }
+
+                } catch (err) {
+                    console.error(err);
+                    alert('Error classifying image');
+                } finally {
+                    captureBtn.disabled = false;
+                    captureBtn.textContent = 'Capture & Classify';
+                }
+            }, 'image/jpeg');
+        });
+
+        // Start camera on load
+        initCamera();
+    </script>
 </body>
 </html>
