@@ -845,6 +845,7 @@ dependencies = [
     { name = "fastapi", extra = ["standard"] },
     { name = "pillow" },
     { name = "pillow-heif" },
+    { name = "python-multipart" },
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -854,6 +855,7 @@ requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.121.3" },
     { name = "pillow", specifier = ">=12.0.0" },
     { name = "pillow-heif", specifier = ">=1.1.1" },
+    { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "torch", specifier = ">=2.9.1" },
     { name = "transformers", specifier = ">=4.57.1" },
 ]
